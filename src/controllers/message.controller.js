@@ -339,6 +339,7 @@ export async function requestNewQr(req, res) {
       // Mapear códigos de estado apropiados
       const statusCodeMap = {
         QR_ACTIVE: 409, // Conflict
+        CONNECTION_IN_PROGRESS: 409,
         RATE_LIMIT_EXCEEDED: 429, // Too Many Requests
         TOO_FREQUENT: 429, // Too Many Requests
         ALREADY_CONNECTED: 409, // Conflict
@@ -361,10 +362,15 @@ export async function requestNewQr(req, res) {
     }
   } catch (error) {
     console.error('Error al solicitar nuevo QR:', error);
-    res.status(500).json({
+    const statusCode =
+      error?.code === 'QR_ACTIVE' || error?.code === 'CONNECTION_IN_PROGRESS'
+        ? 409
+        : 500;
+    res.status(statusCode).json({
       success: false,
-      message: 'Error interno del servidor',
-      error: error.message,
+      reason: error?.code,
+      message: error?.message || 'Error interno del servidor',
+      error: error?.message,
       timestamp: new Date().toISOString(),
     });
   }

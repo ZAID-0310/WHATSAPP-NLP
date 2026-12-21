@@ -1224,15 +1224,6 @@ export default {
       whatsappSessionLogger.logQrStatus('system', connectionState.connectionStatus);
     
     logger.info('Requesting new QR code', { userId });    
-    // GUARDÍAN: Si ya estamos conectando o reconectando, no hacer nada.
-    if (connectionState.isConnecting || connectionState.isReconnecting) {
-      logger.warn('Ignoring QR request: A connection attempt is already in progress.');
-      throw {
-        code: 'CONNECTION_IN_PROGRESS',
-        message: 'Ya se está intentando conectar o reconectar. Por favor, espera unos segundos.'
-      };
-    }
-    
     try {
       if (connectionState.connectionStatus === 'connected') {
         return {
@@ -1244,10 +1235,19 @@ export default {
 
       // Si hay un QR activo que aún no expiró, no generes otro
       if (connectionState.qrData && Date.now() < connectionState.qrData.expiresAt) {
-        throw {
-          code: 'QR_ACTIVE',
-          message: 'Ya hay un QR activo',
-          expiresAt: connectionState.qrData.expiresAt
+        return {
+          success: true,
+          message: 'Ya hay un QR activo. Escanea el código que aparece en pantalla.',
+          status: 'processing'
+        };
+      }
+
+      // No iniciar otra sesión mientras Baileys sigue intentando conectar.
+      if (connectionState.isConnecting || connectionState.isReconnecting) {
+        return {
+          success: false,
+          reason: 'CONNECTION_IN_PROGRESS',
+          message: 'La conexión ya está en curso. Espera a que aparezca el QR actual.'
         };
       }
 

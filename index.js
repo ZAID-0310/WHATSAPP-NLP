@@ -43,7 +43,7 @@ server.listen(PORT, '0.0.0.0', async () => {
   // Auto-refresh de sesión si está habilitado
   try {
     // Importar la función startWhatsAppBot para reconexión
-    const { startWhatsAppBot } = await import('./src/services/whatsapp.service.js');
+    const { default: whatsappService, startWhatsAppBot } = await import('./src/services/whatsapp.service.js');
     
     // Callback que el SessionManager usará para reconectar
     const reconnectCallback = async () => {
@@ -82,7 +82,19 @@ server.listen(PORT, '0.0.0.0', async () => {
         requiresManualIntervention: result.requiresManualIntervention
       });
       
-      if (result.requiresQR) {
+      let shouldRequestQr = result.status === 'missing' || result.status === 'invalid';
+      if (result.status === 'disabled') {
+        const credentials = await sessionManager.validateCredentials();
+        shouldRequestQr =
+          !credentials.valid &&
+          (credentials.status === 'missing' || credentials.status === 'invalid');
+      }
+
+      if (shouldRequestQr) {
+        logger.info('No reusable WhatsApp credentials found; starting QR generation');
+        await whatsappService.requestQR('system');
+        console.log('📱 Para iniciar sesión, escanea el código QR desde el dashboard');
+      } else if (result.requiresQR) {
         console.log('📱 Para iniciar sesión, escanea el código QR desde el dashboard');
       }
       

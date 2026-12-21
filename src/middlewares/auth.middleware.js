@@ -2,6 +2,11 @@ import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
 import logger, { logAuthFailure } from '../utils/logger.js';
 
+function normalizeRole(role) {
+  const name = typeof role === 'string' ? role : role?.nombre ?? role?.name;
+  return typeof name === 'string' ? name.trim().toLowerCase() : null;
+}
+
 // Middleware para verificar API Key (para servicios)
 export function apiKeyAuth(req, res, next) {
   const apiKey = req.headers['x-api-key'];
@@ -54,7 +59,10 @@ export async function authenticateJWT(req, res, next) {
   if (!userData) {
     return res.status(401).json({ success: false, message: 'Credenciales inválidas' });
   }
-  req.user = userData;
+  req.user = {
+    ...userData,
+    role: normalizeRole(userData.role ?? userData.rol)
+  };
   next();
 }
 
@@ -100,7 +108,8 @@ export function authorizeRoles(allowedRoles = []) {
       return next();
     }
 
-    if (req.user && allowedRoles.includes(req.user.role)) {
+    const userRole = normalizeRole(req.user?.role ?? req.user?.rol);
+    if (userRole && allowedRoles.some(role => normalizeRole(role) === userRole)) {
       return next();
     }
 
