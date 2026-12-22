@@ -52,6 +52,7 @@ const connectionState = {
   maxReconnectAttempts: 5,
   reconnectTimer: null,
   isReconnecting: false,
+  qrRecoveryInProgress: false, // Evita iniciar varias regeneraciones de QR a la vez.
   lastConnectionAttempt: 0,
   
   // Estado para health checks con backoff
@@ -389,6 +390,11 @@ export async function startWhatsAppBot() {
 
 // Función para limpiar completamente el estado
 async function cleanupConnection() {
+  if (connectionState.reconnectTimer) { // Cancela reintentos pendientes antes de reemplazar la sesión.
+    clearTimeout(connectionState.reconnectTimer);
+    connectionState.reconnectTimer = null;
+  }
+
   if (connectionState.socket?.ev) {
     connectionState.socket.ev.removeAllListeners();
   }
@@ -408,6 +414,16 @@ async function cleanupConnection() {
   connectionState.isConnecting = false;
   connectionState.connectionStatus = 'disconnected';
   connectionState.isReconnecting = false;
+}
+
+async function startFreshQrSession() { // Reinicia el emparejamiento sin reutilizar credenciales revocadas.
+  sessionManager.cancelPendingCloseCleanup(); // Evita que una limpieza diferida borre la sesión nueva.
+  await cleanupConnection();
+  clearAuthContent(); // Hace que Baileys solicite un QR nuevo.
+
+  connectionState.isConnecting = true;
+  connectionState.connectionStatus = 'connecting';
+  connectionState.socket = await createNewSession();
 }
 
 // Función para obtener estado del QR
@@ -458,6 +474,7 @@ async function generateQRFromUpdate(qrString) {
       mimeType: qrResult.mimeType,
       fallback: qrResult.fallback || false
     };
+    connectionState.qrRecoveryInProgress = false; // Ya hay un QR disponible para escanear.
 
     // Emitir actualización inmediata
       try {
@@ -959,6 +976,7 @@ async function createNewSession() {
           connectionState.isConnecting = false;
           connectionState.reconnectAttempts = 0;
           connectionState.isReconnecting = false;
+          connectionState.qrRecoveryInProgress = false; // La conexión quedó restablecida.
           logger.info('✅ WhatsApp connected successfully');
 
           // Emitir estado actualizado inmediatamente
@@ -990,6 +1008,23 @@ async function createNewSession() {
             emitQrStatusUpdate(getQRStatus());
           } catch (emitError) {
               logger.error('Error emitting disconnection status', { err: emitError });
+          }
+
+          if (
+            sessionManager.isLogoutIndicator(update.lastDisconnect) &&
+            !connectionState.qrRecoveryInProgress
+          ) { // Si WhatsApp revocó la sesión, inicia un emparejamiento limpio.
+            connectionState.qrRecoveryInProgress = true; // Bloquea solicitudes duplicadas durante la recuperación.
+            connectionState.isConnecting = true;
+            logger.info('WhatsApp session was logged out; requesting a fresh QR');
+
+            startFreshQrSession().catch((error) => {
+              connectionState.qrRecoveryInProgress = false;
+              connectionState.isConnecting = false;
+              connectionState.connectionStatus = 'disconnected';
+              logger.error('Failed to generate a QR after logout', { error: error.message });
+              emitQrStatusUpdate(getQRStatus());
+            });
           }
         }
 
@@ -1243,7 +1278,11 @@ export default {
       }
 
       // No iniciar otra sesión mientras Baileys sigue intentando conectar.
-      if (connectionState.isConnecting || connectionState.isReconnecting) {
+      if (
+        connectionState.isConnecting ||
+        connectionState.isReconnecting ||
+        connectionState.qrRecoveryInProgress
+      ) { // No reemplaza una conexión o recuperación que ya está en curso.
         return {
           success: false,
           reason: 'CONNECTION_IN_PROGRESS',
@@ -1264,20 +1303,10 @@ export default {
         };
       }
 
-      connectionState.isConnecting = true;
-      connectionState.connectionStatus = 'connecting';
-
-      // Definir el delay para forzar el QR (en milisegundos)
-      const forceQrDelay = 1000; // 3 segundos, ajusta según tu lógica
+      connectionState.qrRecoveryInProgress = true; // Serializa las solicitudes manuales de QR.
 
       try {
-        await cleanupConnection();
-      } catch (cleanupError) {
-        logger.error('Error during cleanup', { err: cleanupError });
-      }
-
-      try {
-        connectionState.socket = await createNewSession();
+        await startFreshQrSession();
       } catch (sessionError) {
         logger.error('Error creating new session', { err: sessionError });
         throw {
@@ -1291,7 +1320,7 @@ export default {
 
       return {
         success: true,
-        message: `Solicitud de QR procesada. El QR se generará automáticamente en ${forceQrDelay / 1000} segundos.`,
+        message: 'Solicitud de QR procesada. Espera a que aparezca el código.', // Baileys determina cuándo llega el QR.
         status: 'processing'
       };
     } catch (error) {
@@ -1305,6 +1334,7 @@ export default {
       try {
         // Reseteamos el estado si el error NO fue nuestro bloqueo
         if (error.code !== 'CONNECTION_IN_PROGRESS') {
+          connectionState.qrRecoveryInProgress = false; // Permite volver a intentar tras un fallo.
           connectionState.isConnecting = false;
           connectionState.connectionStatus = 'disconnected';
         }

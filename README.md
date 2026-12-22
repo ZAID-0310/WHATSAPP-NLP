@@ -218,10 +218,12 @@ X-API-Key: <api_key>
 ### 🔄 **Ciclo de Vida del QR**
 
 ```
-1. Generación → 2. Activo (60s) → 3. Expiración → 4. Limpieza
+1. Generación → 2. Activo (240s) → 3. Expiración → 4. Limpieza
      ↓              ↓                ↓            ↓
   QR Request    QR Status      Auto-Expire   Cleanup
 ```
+
+Si WhatsApp revoca la sesión (por ejemplo, al desvincular el dispositivo), el servicio limpia las credenciales locales y genera automáticamente un QR nuevo. También puedes solicitarlo con «Reiniciar sesión» cuando el servicio está desconectado.
 
 ### 📊 **Dashboard Recomendado**
 

@@ -73,7 +73,7 @@ const runtime = {
 
 
 class SessionManager {
-  _isLogoutIndicator(lastDisconnect) {
+  isLogoutIndicator(lastDisconnect) {
     if (!lastDisconnect) return false;
     const msg = (lastDisconnect.error && (lastDisconnect.error.message || lastDisconnect.error.toString())) || '';
     const status = lastDisconnect.statusCode || lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.data?.reason || '';
@@ -112,7 +112,7 @@ class SessionManager {
     }
 
     if (connection === 'close') {
-      const isLogout = this._isLogoutIndicator(lastDisconnect);
+      const isLogout = this.isLogoutIndicator(lastDisconnect);
 
       if (runtime.pendingCloseTimer) {
         clearTimeout(runtime.pendingCloseTimer);
@@ -140,6 +140,13 @@ class SessionManager {
         }
       }, waitMs);
     }
+  }
+
+  cancelPendingCloseCleanup() {
+    if (!runtime.pendingCloseTimer) return;
+
+    clearTimeout(runtime.pendingCloseTimer);
+    runtime.pendingCloseTimer = null;
   }
 
   
@@ -684,8 +691,8 @@ class SessionManager {
         err?.data?.reason === '401'
       );
 
-      // También consideramos explícitamente señales de "logout" detectadas por _isLogoutIndicator
-      const isLogout = this._isLogoutIndicator(lastDisconnect);
+      // También consideramos explícitamente señales de logout detectadas por isLogoutIndicator.
+      const isLogout = this.isLogoutIndicator(lastDisconnect);
 
       if (!authFailure && !isLogout) {
         return { cleaned: false, reason: 'not_auth_failure_or_logout' };
