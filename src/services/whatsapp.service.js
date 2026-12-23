@@ -445,6 +445,12 @@ function getQRStatus() {
   return {
     hasActiveQR,
     qrData: qrInfo,
+    me: connectionState.socket?.user
+      ? {
+          id: connectionState.socket.user.id ?? null,
+          name: connectionState.socket.user.name ?? null
+        }
+      : null, /// Identidad de la cuenta vinculada que consume el dashboard.
     isConnected: connectionState.connectionStatus === 'connected',
     connectionState: {
       isConnecting: connectionState.isConnecting,
